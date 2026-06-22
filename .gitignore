@@ -1,0 +1,25 @@
+# Vendored third-party simulator (has its own git history/license) — clone separately, see README
+src/f1tenth_gym_ros/
+
+# Local Python venv used only by tools/raceline/*.py — regenerate with the command in the README
+tools_venv/
+
+# ROS2 colcon build output (built live inside the Docker container, not on host)
+build/
+install/
+log/
+
+# Python
+__pycache__/
+*.pyc
+
+# Intermediate debug artifacts from the abandoned map-skeletonization approach (see milestone2 report)
+src/slam_config/*.npy
+src/slam_config/zoom_*.png
+
+# Milestone narrative reports — kept locally, not pushed
+milestone1/REPORT.md
+milestone2/REPORT.md
+
+# OS cruft
+.DS_Store

@@ -1,0 +1,108 @@
+diff --git a/Dockerfile b/Dockerfile
+index ac8de8c..503dda2 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -32,7 +32,8 @@ RUN apt-get update --fix-missing && \
+                        python3-pip \
+                        libeigen3-dev \
+                        tmux \
+-                       ros-foxy-rviz2
++                       ros-foxy-rviz2 \
++                       ros-foxy-slam-toolbox
+ RUN apt-get -y dist-upgrade
+ RUN pip3 install transforms3d
+ 
+diff --git a/docker-compose.yml b/docker-compose.yml
+index a6effd4..dc5bbc7 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -25,8 +25,8 @@ services:
+   sim:
+     image: f1tenth_gym_ros
+     build: ./
+-    volumes: 
+-      - .:/sim_ws/src/f1tenth_gym_ros
++    volumes:
++      - ../:/sim_ws/src
+     environment:
+       - DISPLAY=novnc:0.0
+     networks:
+diff --git a/f1tenth_gym_ros/gym_bridge.py b/f1tenth_gym_ros/gym_bridge.py
+index 62a34c0..4d2b211 100644
+--- a/f1tenth_gym_ros/gym_bridge.py
++++ b/f1tenth_gym_ros/gym_bridge.py
+@@ -95,7 +95,12 @@ class GymBridge(Node):
+         scan_beams = self.get_parameter('scan_beams').value
+         self.angle_min = -scan_fov / 2.
+         self.angle_max = scan_fov / 2.
+-        self.angle_inc = scan_fov / scan_beams
++        # scan_beams readings spanning [angle_min, angle_max] inclusive need
++        # (scan_beams - 1) steps between them, not scan_beams -- otherwise
++        # angle_max doesn't actually match the last reading's true angle, and
++        # strict LaserScan consumers (e.g. slam_toolbox/open_karto) reject
++        # every scan with a "contains N, expected N+1" size mismatch.
++        self.angle_inc = scan_fov / (scan_beams - 1)
+         self.ego_namespace = self.get_parameter('ego_namespace').value
+         ego_odom_topic = self.ego_namespace + '/' + self.get_parameter('ego_odom_topic').value
+         self.scan_distance_to_base_link = self.get_parameter('scan_distance_to_base_link').value
+@@ -236,6 +241,17 @@ class GymBridge(Node):
+     def timer_callback(self):
+         ts = self.get_clock().now().to_msg()
+ 
++        # pub tf first: scan and tf share the same stamp `ts`, but a
++        # transform-consuming subscriber (e.g. slam_toolbox) looks up that
++        # exact stamp as soon as it receives the scan. If the scan is
++        # delivered before the matching tf, that lookup fails with an
++        # ExtrapolationException even though the data nominally exists --
++        # publishing tf first avoids that race.
++        self._publish_odom(ts)
++        self._publish_transforms(ts)
++        self._publish_laser_transforms(ts)
++        self._publish_wheel_transforms(ts)
++
+         # pub scans
+         scan = LaserScan()
+         scan.header.stamp = ts
+@@ -260,12 +276,6 @@ class GymBridge(Node):
+             opp_scan.ranges = self.opp_scan
+             self.opp_scan_pub.publish(opp_scan)
+ 
+-        # pub tf
+-        self._publish_odom(ts)
+-        self._publish_transforms(ts)
+-        self._publish_laser_transforms(ts)
+-        self._publish_wheel_transforms(ts)
+-
+     def _update_sim_state(self):
+         self.ego_scan = list(self.obs['scans'][0])
+         if self.has_opp:
+diff --git a/launch/gym_bridge.rviz b/launch/gym_bridge.rviz
+index b93944c..71bcf5b 100644
+--- a/launch/gym_bridge.rviz
++++ b/launch/gym_bridge.rviz
+@@ -62,6 +62,25 @@ Visualization Manager:
+         Reliability Policy: Reliable
+         Value: /map_updates
+       Use Timestamp: false
++    - Alpha: 0.699999988079071
++      Class: rviz_default_plugins/Map
++      Color Scheme: costmap
++      Draw Behind: false
++      Enabled: true
++      Name: SLAM Map
++      Topic:
++        Depth: 5
++        Durability Policy: Transient Local
++        History Policy: Keep Last
++        Reliability Policy: Reliable
++        Value: /slam/map
++      Update Topic:
++        Depth: 5
++        Durability Policy: Volatile
++        History Policy: Keep Last
++        Reliability Policy: Reliable
++        Value: /slam/map_updates
++      Use Timestamp: false
+       Value: true
+     - Alpha: 1
+       Autocompute Intensity Bounds: true
